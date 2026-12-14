@@ -6,6 +6,7 @@ import {
 } from "herdr";
 import { button, SIZE } from "./adapters/in/ui.js";
 import { header } from "./adapters/in/header.js";
+import { imagesView } from "./adapters/in/images.js";
 import { containerList } from "./adapters/in/container-list.js";
 import { details, emptyDetails } from "./adapters/in/details.js";
 import { logsView, newLogScroll } from "./adapters/in/logs-view.js";
@@ -1008,7 +1009,7 @@ export default class DockerManager extends View {
     const control = (label, handler, disabled = false) => button(t, {
       id: label, label, disabled: disabled || this.libraryBusy, onClick: (_event, cx) => handler(cx),
     });
-    const toolbar = h_flex().gap(6).children([
+    const toolbar = h_flex().px(SIZE.pad).h(SIZE.toolbar).items_center().bg(t.chrome).border_b(1).border_color(t.border).gap(6).children([
       control(this.images ? "Containers" : "Images", (cx) => {
         this.pendingRemoval = null;
         if (this.images) { this.images = null; cx.notify(); }
@@ -1021,7 +1022,7 @@ export default class DockerManager extends View {
       })),
     ]);
     const head = header(t, {
-      counts: summaryText(this.containers),
+      counts: this.images ? `${this.images.length} images` : summaryText(this.containers),
       query: this.query,
       field: this.searchInput ? Input.new(this.searchInput).h(24).px(2).rounded(6).bg(t.background).text_size(12).text_color(t.foreground) : null,
       focused: this.searchFocused,
@@ -1051,7 +1052,7 @@ export default class DockerManager extends View {
       } : null,
       actionError: this.actionError,
       updatedAt: this.updatedAt ? agoText(Math.round((Date.now() - this.updatedAt) / 1000)) : "",
-      onRefresh: (_e, cx) => this.refresh(cx),
+      onRefresh: (_e, cx) => this.images ? this.libraryTask(cx, (execute) => this.loadImages(execute)) : this.refresh(cx),
       onAddCompose: (_e, cx) => this.addCompose(cx),
       sidebarHidden: this.sidebarHidden,
       onToggleSidebar: (_e, cx) => {
@@ -1155,15 +1156,15 @@ export default class DockerManager extends View {
         .child(div().id("removal-preview").flex_1().overflow_y_scrollbar().child(`${this.pendingRemoval.context} · ${this.pendingRemoval.text}`))
         .child(h_flex().children([control("Confirm removal", (cx) => this.confirmRemoval(cx)),
           control("Cancel", (cx) => { this.pendingRemoval = null; cx.notify(); })]))))
-      .when(!this.pendingRemoval && Boolean(this.images), (el) => el.child(div().id("docker-images").flex_1().min_h(0).overflow_y_scrollbar()
-        .child(v_flex().children(this.images.length ? this.images.map((image) => {
-          const name = `${image.Repository}:${image.Tag}`;
-          return h_flex().items_center().gap(8).child(div().flex_1().child(`${name} · ${image.Size} · ${image.ID.slice(7, 19)}`))
-            .child(control(`Remove ${name} ${image.ID.slice(7, 19)}`, (cx) => {
-              this.pendingRemoval = { context: this.dockerContext.name, image, text: `Remove image ${name} (${image.ID})?` };
-              cx.notify();
-            }));
-        }) : [div().child("No images")]))))
+      .when(!this.pendingRemoval && Boolean(this.images), (el) => el.child(imagesView(t, {
+        images: this.images, query: this.query, selectedKey: this.selectedImageKey,
+        hidden: this.sidebarHidden, busy: this.libraryBusy,
+        select: (key, cx) => { this.selectedImageKey = key; cx.notify(); },
+        remove: (image, cx) => {
+          this.pendingRemoval = { context: this.dockerContext.name, image, text: `Remove image ${image.Repository}:${image.Tag} (${image.ID})?` };
+          cx.notify();
+        },
+      })))
       .when(!this.pendingRemoval && !this.images, (el) => el.child(h_flex().flex_1().min_h(0).when(!this.sidebarHidden, (el) => el.child(list)).child(right)));
   }
 
