@@ -60,6 +60,12 @@ export function compose(project, args) {
   return { command: "docker", args: [...prefix, ...args], cwd: project.workdir || undefined };
 }
 
+const CLEAN_PROJECT_ARGS = ["down", "--remove-orphans", "--volumes"];
+
+export function cleanProject(project, preview) {
+  return compose(project, preview ? ["--dry-run", ...CLEAN_PROJECT_ARGS] : CLEAN_PROJECT_ARGS);
+}
+
 export function composeConfig(project) {
   return compose(project, ["config", "--format", "json"]);
 }

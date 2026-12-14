@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {
-  ps, stats, logs, logsSince, logsFollow, start, stop, restart, remove, shell, explain, SHELLS, compose,
+  ps, stats, logs, logsSince, logsFollow, start, stop, restart, remove, shell, explain, SHELLS, compose, cleanProject,
 } from "./actions.js";
 
 // Every command is program + arguments, never a shell string.
@@ -79,4 +79,12 @@ import {
   assert.equal(other.kind, "failed");
   assert.equal(other.text, "conflict: unable to remove");
   assert.equal(explain({ stderr: "" }).text, "Docker reported an error.");
+}
+
+{
+  const project = { name: "test-project", files: ["demo.yml"] };
+  const command = ["compose", "-p", project.name, "-f", "demo.yml"];
+  const cleanup = ["down", "--remove-orphans", "--volumes"];
+  assert.deepEqual(cleanProject(project, true).args, [...command, "--dry-run", ...cleanup]);
+  assert.deepEqual(cleanProject(project, false).args, [...command, ...cleanup]);
 }
