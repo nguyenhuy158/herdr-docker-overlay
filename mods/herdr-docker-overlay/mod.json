@@ -3,8 +3,8 @@
   "title": "Docker",
   "overlay": {
     "kind": "window",
-    "width": 1180,
-    "height": 780
+    "width": 0.9,
+    "height": 0.9
   },
   "palette": [
     {

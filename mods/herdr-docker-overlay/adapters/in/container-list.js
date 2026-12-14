@@ -61,7 +61,7 @@ function containerRow(t, { c, selected, hovered, busy, composeStarting, onSelect
     .when(!busy && (hovered || selected), (el) => el.child(rowActions(t, c, onAction)));
 }
 
-function groupRow(t, { group, collapsed, onToggle, onProjectAction, busy, confirming }) {
+function groupRow(t, { group, checked, collapsed, onToggle, onProjectAction, busy, confirming }) {
   return h_flex()
     .id(`group-${group.name}`)
     .h(SIZE.groupRow)
@@ -75,6 +75,8 @@ function groupRow(t, { group, collapsed, onToggle, onProjectAction, busy, confir
     .on_click((_e, cx) => onToggle(group.name, cx))
     .tooltip(group.workdir ? `${group.standalone ? "Not from Compose" : group.name} — ${group.workdir}` : group.standalone ? "Not from Compose" : group.name)
     .child(glyphIcon(collapsed ? glyph("chevron-right") : glyph("chevron-down"), 11, t.dim))
+    .when(!group.standalone, (el) => el.child(div().id(`clean-select-${group.name}`).cursor_pointer().tooltip("Select project for Clean")
+      .on_click((_event, cx) => { cx.stop_propagation(); onProjectAction?.("select-clean", group, cx); }).child(checked ? "☑" : "☐")))
     .child(mark(group.standalone ? glyph("docker") : COMPOSE_ICON, SIZE.icon))
     .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_semibold().text_color(t.muted).child(group.standalone ? "Standalone" : group.name))
     .child(div().text_size(10.5).text_color(group.up ? t.done : t.dim).child(String(group.up)))
@@ -114,7 +116,7 @@ export function containerList(t, state) {
   return v_flex().gap(2).children(
     rows.map((r) => {
       if (r.kind === "group") {
-        return groupRow(t, { group: r.group, collapsed: collapsed.has(r.group.name), onToggle: onToggleGroup, onProjectAction, busy: projectBusy[r.group.name], confirming: confirmDown === r.group.name });
+        return groupRow(t, { group: r.group, checked: state.cleanSelection?.has(r.group.name), collapsed: collapsed.has(r.group.name), onToggle: onToggleGroup, onProjectAction, busy: projectBusy[r.group.name], confirming: confirmDown === r.group.name });
       }
       const c = r.container;
       return div()

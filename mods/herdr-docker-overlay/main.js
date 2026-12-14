@@ -2,9 +2,9 @@ import { View, div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import {
   theme, settings, home, window as appWindow, run, checking, props, shared, setShared,
-  closeOverlay, notify, pickFiles,
+  closeOverlay, openOverlay, notify, pickFiles,
 } from "herdr";
-import { SIZE } from "./adapters/in/ui.js";
+import { button, SIZE } from "./adapters/in/ui.js";
 import { header } from "./adapters/in/header.js";
 import { containerList } from "./adapters/in/container-list.js";
 import { details, emptyDetails } from "./adapters/in/details.js";
@@ -19,6 +19,9 @@ import { snapshotView, scrollItemFor } from "./core/domain/view-state.js";
 import { DEFAULT_COMMAND, parseCommand, setResource, parseList } from "./core/domain/colima.js";
 import { dockerDaemon, parseCurrentContext } from "./core/domain/daemon.js";
 
+const MOD_NAME = "herdr-docker-overlay";
+const WINDOW_SIZES = { Medium: 0.75, Large: 0.9, Full: 1 };
+const IMAGE_LIST_ARGS = ["image", "ls", "--no-trunc", "--format", "{{json .}}"];
 const PS_EVERY = 4000;
 const STATS_EVERY = 6000;
 const LOGS_EVERY = 1000;
@@ -59,6 +62,10 @@ async function serviceHasBuild(project, service) {
 
 export default class DockerManager extends View {
   init(_props, cx) {
+    this.cleanSelection = new Set();
+    this.images = null;
+    this.pendingRemoval = null;
+    this.libraryBusy = false;
     this.isOverlay = Boolean(props()?.overlay);
     this.ready = false;         // the first read has answered
     this.containers = [];       // every container, as containers.js read it
@@ -245,6 +252,11 @@ export default class DockerManager extends View {
 
   updateDaemon(context, answer) {
     const previous = this.daemon.kind;
+    if (this.dockerContext?.name !== context?.name) {
+      this.images = null;
+      this.pendingRemoval = null;
+      this.cleanSelection.clear();
+    }
     this.dockerContext = context;
     this.daemon = dockerDaemon(context, {
       reachability: dockerReachability(answer),
@@ -694,6 +706,14 @@ export default class DockerManager extends View {
   }
 
   projectAction(kind, group, cx) {
+    if (kind === "select-clean") {
+      if (this.libraryBusy) return;
+      this.pendingRemoval = null;
+      if (this.cleanSelection.has(group.name)) this.cleanSelection.delete(group.name);
+      else this.cleanSelection.add(group.name);
+      cx.notify();
+      return;
+    }
     if (kind === "cancel-down") { this.confirmDown = null; cx.notify(); return; }
     if (kind === "forget" && !group.total && !this.projectBusy[group.name]) {
       this.projects = this.projects.filter((p) => p.name !== group.name);
@@ -910,6 +930,69 @@ export default class DockerManager extends View {
   }
 
 
+  libraryTask(cx, task) {
+    const context = this.dockerContext?.name;
+    if (!context || this.libraryBusy) return;
+    this.libraryBusy = true;
+    this.actionError = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const execute = async (cmd) => {
+        if (context !== this.dockerContext?.name) throw new Error("Docker context changed");
+        const result = await call({ ...cmd, command: "docker", args: ["--context", context, ...cmd.args] }, COMPOSE_TIMEOUT);
+        if (result.code !== 0) throw new Error(actions.explain(result).text);
+        return result;
+      };
+      try {
+        await task(execute, context);
+      } catch (error) {
+        this.actionError = String(error.message ?? error);
+      } finally {
+        this.libraryBusy = false;
+        this.readNow(cx);
+        cx.notify();
+      }
+    });
+  }
+
+  async loadImages(execute) {
+    const { stdout } = await execute({ args: IMAGE_LIST_ARGS });
+    this.images = stdout.split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  }
+
+  previewClean(cx) {
+    const projects = [...this.cleanSelection].map((name) => this.projects.find((p) => p.name === name));
+    this.libraryTask(cx, async (execute, context) => {
+      const preview = [];
+      for (const project of projects) {
+        if (!project?.files?.length) throw new Error("Add the Compose file before cleaning this project.");
+        const result = await execute(actions.cleanProject(project, true));
+        preview.push([project.name, result.stderr, result.stdout].filter(Boolean).join("\n"));
+      }
+      this.pendingRemoval = { context, projects, text: preview.join("\n") };
+    });
+  }
+
+  confirmRemoval(cx) {
+    const pending = this.pendingRemoval;
+    this.pendingRemoval = null;
+    this.libraryTask(cx, async (execute, context) => {
+      if (!pending || context !== pending.context) throw new Error("Review the current Docker context first.");
+      if (pending.image) {
+        await execute({ args: ["image", "rm", pending.image.ID] });
+        await this.loadImages(execute);
+      } else {
+        for (const project of pending.projects) {
+          await execute(actions.cleanProject(project, false));
+          this.cleanSelection.delete(project.name);
+          this.projects = this.projects.filter((p) => p.name !== project.name);
+          writeProjects(this.projects);
+        }
+        this.rebuildGroups();
+      }
+    });
+  }
+
   render(_cx) {
     const t = theme();
     const s = settings();
@@ -922,6 +1005,21 @@ export default class DockerManager extends View {
     const busyIds = {};
     for (const [id, b] of Object.entries(this.busy)) busyIds[id] = b.label;
 
+    const control = (label, handler, disabled = false) => button(t, {
+      id: label, label, disabled: disabled || this.libraryBusy, onClick: (_event, cx) => handler(cx),
+    });
+    const toolbar = h_flex().gap(6).children([
+      control(this.images ? "Containers" : "Images", (cx) => {
+        this.pendingRemoval = null;
+        if (this.images) { this.images = null; cx.notify(); }
+        else this.libraryTask(cx, (execute) => this.loadImages(execute));
+      }),
+      control(`Clean (${this.cleanSelection.size})`, (cx) => this.previewClean(cx), !this.cleanSelection.size || Boolean(this.images)),
+      ...Object.entries(WINDOW_SIZES).map(([label, size]) => control(label, () => {
+        this.closeSelf();
+        openOverlay({ mod: MOD_NAME, kind: "window", width: size, height: size });
+      })),
+    ]);
     const head = header(t, {
       counts: summaryText(this.containers),
       query: this.query,
@@ -968,6 +1066,7 @@ export default class DockerManager extends View {
       .child(
         div().id("dm-list").flex_1().min_h(0).overflow_y_scrollbar().py(4).px(5)
           .child(containerList(t, {
+            cleanSelection: this.cleanSelection,
             groups: this.groups,
             rows: this.rows,
             collapsed: this.collapsed,
@@ -1051,8 +1150,21 @@ export default class DockerManager extends View {
     return v_flex().id("dm-root").size_full().min_h(0).bg(t.background).text_color(t.foreground)
       .track_focus(this.handle)
       .on_key_down((e, cx) => this.keys(e, cx))
-      .child(head)
-      .child(h_flex().flex_1().min_h(0).when(!this.sidebarHidden, (el) => el.child(list)).child(right));
+      .child(head).child(toolbar)
+      .when(Boolean(this.pendingRemoval), (el) => el.child(v_flex().flex_1().min_h(0)
+        .child(div().id("removal-preview").flex_1().overflow_y_scrollbar().child(`${this.pendingRemoval.context} · ${this.pendingRemoval.text}`))
+        .child(h_flex().children([control("Confirm removal", (cx) => this.confirmRemoval(cx)),
+          control("Cancel", (cx) => { this.pendingRemoval = null; cx.notify(); })]))))
+      .when(!this.pendingRemoval && Boolean(this.images), (el) => el.child(div().id("docker-images").flex_1().min_h(0).overflow_y_scrollbar()
+        .child(v_flex().children(this.images.length ? this.images.map((image) => {
+          const name = `${image.Repository}:${image.Tag}`;
+          return h_flex().items_center().gap(8).child(div().flex_1().child(`${name} · ${image.Size} · ${image.ID.slice(7, 19)}`))
+            .child(control(`Remove ${name} ${image.ID.slice(7, 19)}`, (cx) => {
+              this.pendingRemoval = { context: this.dockerContext.name, image, text: `Remove image ${name} (${image.ID})?` };
+              cx.notify();
+            }));
+        }) : [div().child("No images")]))))
+      .when(!this.pendingRemoval && !this.images, (el) => el.child(h_flex().flex_1().min_h(0).when(!this.sidebarHidden, (el) => el.child(list)).child(right)));
   }
 
   keys(e, cx) {
