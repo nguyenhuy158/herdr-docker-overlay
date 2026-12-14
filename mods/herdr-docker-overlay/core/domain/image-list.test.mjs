@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { FILTER, SORT, visibleImages } from "./image-list.js";
+const recent = { Repository: "postgres", Tag: "17", ID: "abc", Size: "850MB", CreatedAt: "2026-12-14 06:30:00 +0000 UTC" };
+const older = { Repository: "<none>", Tag: "<none>", ID: "xyz", Size: "1.2GB", CreatedAt: "2026-12-14 10:00:00 +0700 +07" };
+const images = [recent, older];
+assert.deepEqual(visibleImages(images, "", SORT.size, true, FILTER.all), [older, recent]);
+assert.deepEqual(visibleImages(images, "", SORT.created, true, FILTER.all), [recent, older]);
+assert.deepEqual(visibleImages(images, "", SORT.created, false, FILTER.all), [older, recent]);
+assert.deepEqual(visibleImages(images, "POSTGRES:17", SORT.name, false, FILTER.tagged), [recent]);
+assert.deepEqual(visibleImages(images, "xyz", SORT.name, false, FILTER.untagged), [older]);
+assert.deepEqual(visibleImages(images, "postgres", SORT.name, false, FILTER.untagged), []);
+assert.deepEqual(images, [recent, older]);

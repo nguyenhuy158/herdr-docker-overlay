@@ -1157,6 +1157,9 @@ export default class DockerManager extends View {
         .child(h_flex().children([control("Confirm removal", (cx) => this.confirmRemoval(cx)),
           control("Cancel", (cx) => { this.pendingRemoval = null; cx.notify(); })]))))
       .when(!this.pendingRemoval && Boolean(this.images), (el) => el.child(imagesView(t, {
+        sort: this.imageSort, descending: this.imagesDescending, filter: this.imageFilter,
+        setSort: (key, descending, cx) => { this.imageSort = key; this.imagesDescending = descending; cx.notify(); },
+        setFilter: (key, cx) => { this.imageFilter = key; cx.notify(); },
         images: this.images, query: this.query, selectedKey: this.selectedImageKey,
         hidden: this.sidebarHidden, busy: this.libraryBusy,
         select: (key, cx) => { this.selectedImageKey = key; cx.notify(); },
