@@ -34,6 +34,7 @@ import { View } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { theme, settings } from "herdr";
 import { header } from "./adapters/in/header.js";
+import { imagesView } from "./adapters/in/images.js";
 import { containerList } from "./adapters/in/container-list.js";
 import { details, emptyDetails } from "./adapters/in/details.js";
 import { logsView, newLogScroll } from "./adapters/in/logs-view.js";
@@ -129,6 +130,7 @@ export default class Probe extends View {
       .child(details(t, { c: wiremock, stats: null, busy: false, confirmingRemove: false, home: null, onAction: noop, onCopy: noop, onConfirmRemove: noop, onCancelRemove: noop }))
       .child(details(t, { c: warmingUp, stats: null, busy: false, confirmingRemove: false, home: null, onAction: noop, onCopy: noop, onConfirmRemove: noop, onCancelRemove: noop }))
       .child(emptyDetails(t, { ready: true, error: null }))
+      .child(imagesView(t, { images: [{ Repository: "postgres", Tag: "17", ID: "sha256:abc123", Size: "166MB" }], query: "", select: noop, remove: noop }))
       .child(emptyDetails(t, { ready: false, error: null }))
       .child(emptyDetails(t, { ready: true, error: "Cannot connect to the Docker daemon." }))
       // The log view in its four shapes: lines, no output, still reading, and an error. Each
