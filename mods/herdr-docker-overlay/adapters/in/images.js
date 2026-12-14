@@ -1,15 +1,23 @@
 import { SIZE, div, h_flex, v_flex, mark, chip, iconButton, section, fact } from "./ui.js";
 import { imageIcon, glyph } from "./icons.js";
 
-const imageKey = (image) => [image.Repository, image.Tag, image.ID].join("@");
+import { SORT, FILTER, imageKey, visibleImages } from "../../core/domain/image-list.js";
 const shortId = (image) => image.ID.replace(/^sha256:/, "").slice(0, 12);
 
-export function imagesView(t, { images, query, selectedKey, hidden, busy, select, remove }) {
-  const needle = query.trim().toLowerCase();
-  const visible = images.filter((image) => imageKey(image).toLowerCase().includes(needle));
+export function imagesView(t, { images, query, selectedKey, hidden, busy, select, remove,
+  sort = SORT.created, descending = true, filter = FILTER.all, setSort, setFilter }) {
+  const visible = visibleImages(images, query, sort, descending, filter);
+  const option = (label, active, handle) => div().id(label).px(6).py(3).rounded(SIZE.radius - 1)
+    .text_size(11.5).text_color(active ? t.foreground : t.muted).bg(active ? t.selected : t.chrome)
+    .cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => handle(cx)).child(label);
   const selected = visible.find((image) => imageKey(image) === selectedKey) ?? visible[0];
   const list = v_flex().w(SIZE.listWidth).flex_none().min_h(0).bg(t.chrome).border_r(1).border_color(t.border)
     .child(div().px(10).py(6).text_size(11.5).font_semibold().text_color(t.muted).child(`Images · ${visible.length}`))
+    .child(h_flex().px(5).gap(2).items_center().children(Object.values(SORT).map((key) =>
+      option(key === sort ? `${key} ${descending ? "↓" : "↑"}` : key, key === sort,
+        (cx) => setSort(key, key === sort ? !descending : key !== SORT.name, cx)))))
+    .child(h_flex().px(5).py(4).gap(2).items_center().children(Object.values(FILTER).map((key) =>
+      option(key, key === filter, (cx) => setFilter(key, cx)))))
     .child(div().id("image-list").flex_1().min_h(0).overflow_y_scrollbar().px(5)
       .child(v_flex().gap(2).children(visible.map((image) => {
         const key = imageKey(image);
